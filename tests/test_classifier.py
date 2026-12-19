@@ -208,3 +208,68 @@ def test_short_model_segment_is_widened_by_the_guardrail():
 
     assert len(merged) == 1
     assert (merged[0]["start"], merged[0]["end"]) == (0.7, 29.9)
+
+
+def _timed(start, text, step=0.4):
+    words, t = [], start
+    for token in text.split():
+        words.append({"start": t, "end": t + step, "word": f" {token}"})
+        t += step
+    return {"start": start, "end": t, "text": f" {text}", "words": words}
+
+
+def test_break_handoff_before_ad_is_attached():
+    # Journal: the hand-off is followed by 15s of music, then the ad.
+    segments = [
+        _timed(714.0, "So they take their midterms. Do you know what happens in November?"),
+        _timed(720.0, "That was close. What happened in November is after the break."),
+        _timed(738.7, "Now for a quick message from Anthropic."),
+    ]
+    ads = classifier._attach_break_transitions(
+        [{"start": 738.7, "end": 761.3, "reason": "ad"}], segments
+    )
+    assert ads[0]["start"] == pytest.approx(721.2)
+
+
+def test_welcome_back_after_ad_is_attached_without_following_content():
+    segments = [
+        _timed(100.0, "Visit example.com today."),
+        _timed(112.0, "Welcome back. Today we talk to a farmer."),
+    ]
+    ads = classifier._attach_break_transitions(
+        [{"start": 90.0, "end": 101.2, "reason": "ad"}], segments
+    )
+    assert ads[0]["end"] == pytest.approx(112.8)
+
+
+def test_transition_phrase_separated_from_ad_by_speech_is_ignored():
+    segments = [
+        _timed(10.0, "We'll be right back."),
+        _timed(12.0, "Actually one more thing about the vote."),
+        _timed(20.0, "This episode is brought to you by Acme."),
+    ]
+    ads = classifier._attach_break_transitions(
+        [{"start": 20.0, "end": 30.0, "reason": "ad"}], segments
+    )
+    assert ads[0]["start"] == 20.0
+
+
+def test_handoff_followed_by_more_sentences_is_not_attached():
+    segments = [
+        _timed(10.0, "More after the break on the vote. First, the senator said no."),
+        _timed(40.0, "This episode is brought to you by Acme."),
+    ]
+    ads = classifier._attach_break_transitions(
+        [{"start": 40.0, "end": 50.0, "reason": "ad"}], segments
+    )
+    assert ads[0]["start"] == 40.0
+
+
+def test_return_line_after_content_sentence_is_not_attached():
+    segments = [
+        _timed(60.0, "The senator said no. And we're back with more."),
+    ]
+    ads = classifier._attach_break_transitions(
+        [{"start": 40.0, "end": 50.0, "reason": "ad"}], segments
+    )
+    assert ads[0]["end"] == 50.0

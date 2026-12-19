@@ -16,6 +16,21 @@ _SNAP_TOLERANCE = 0.050001
 # the transcript is broken, and we would rather under-cut than gut the file.
 _MAX_DEAD_SPACE_EXTEND = 600.0
 
+# VAD spans are padded and Whisper word edges are imprecise, so speech from the
+# words on either side of a gap leaks this far into it. Only speech deeper in
+# the gap vetoes an extension; spill on the content side moves the cut past it
+# so a word tail Whisper clipped stays in.
+_EDGE_SPILL = 0.6
+
+# Audio left between two cuts, or between a cut and either end of the file,
+# with no transcribed words and no VAD speech inside is ad dressing: break
+# music, stingers, jingle tails. Below _MAX_SCRAP an untranscribed piece goes
+# even when VAD hears something, since a sung audio logo or a post-roll's
+# "Restrictions apply." reads as speech; below _MIN_KEEP anything goes.
+_MAX_DRESSING = 30.0
+_MAX_SCRAP = 5.0
+_MIN_KEEP = 3.0
+
 
 async def cut_ads(
     audio_path: Path,
@@ -82,6 +97,12 @@ async def cut_ads(
         boundaries = [_ad_boundaries(ad, speech) for ad in ads]
         cut_ranges = await _verify_gap_extensions(
             audio_path, boundaries, cut_ranges, duration
+        )
+        cut_ranges = await _absorb_dressing(
+            cut_ranges,
+            speech,
+            duration,
+            lambda a, b: _has_inner_speech(audio_path, a, b, duration),
         )
 
     # Build keep-segments (the parts we want to keep)
@@ -231,7 +252,9 @@ async def _verify_gap_extensions(
     """Veto gap extensions containing speech omitted by transcription.
 
     VAD only decides whether extending is safe; its coarse timestamps never
-    choose a word boundary. If unavailable, retain the classified boundaries.
+    choose a word boundary inside the gap. Speech that merely spills in from
+    the neighboring content word moves the cut past the spill instead. If VAD
+    is unavailable, retain the classified boundaries.
     """
     verified = []
     for (start, end), (cut_start, cut_end) in zip(boundaries, ranges, strict=True):
@@ -240,27 +263,75 @@ async def _verify_gap_extensions(
             if b <= a:
                 continue
             try:
-                has_speech = await asyncio.to_thread(
-                    _gap_has_speech, audio_path, a, b, duration
-                )
+                spans = await asyncio.to_thread(_gap_speech, audio_path, a, b, duration)
             except Exception as exc:
                 print(
                     f"[edit] Gap verification unavailable ({type(exc).__name__}); preserving gap"
                 )
-                has_speech = True
-            if has_speech:
-                if side == "start":
-                    cut_start = start
-                else:
-                    cut_end = end
+                spans = [(a, b)]
+            inner = [(s, e) for s, e in spans if s < b - _EDGE_SPILL and e > a + _EDGE_SPILL]
+            if side == "start":
+                spill = [e for s, e in spans if s <= a + _EDGE_SPILL and e > a]
+                cut_start = start if inner else min(start, max(spill, default=a))
+            else:
+                spill = [s for s, e in spans if e >= b - _EDGE_SPILL and s < b]
+                cut_end = end if inner else max(end, min(spill, default=b))
         verified.append((cut_start, cut_end))
     return verified
 
 
-def _gap_has_speech(
+async def _absorb_dressing(
+    cut_ranges: list[tuple[float, float]],
+    speech: list[tuple[float, float]],
+    duration: float,
+    has_inner_speech,
+) -> list[tuple[float, float]]:
+    """Remove scraps stranded between cuts or between a cut and a file edge.
+
+    `has_inner_speech(start, end)` guards gaps Whisper left untranscribed, which
+    can still hold conversation.
+    """
+
+    async def dressing(start: float, end: float) -> bool:
+        gap = end - start
+        if gap < _MIN_KEEP:
+            return True
+        if gap > _MAX_DRESSING or any(s < end and e > start for s, e in speech):
+            return False
+        if gap < _MAX_SCRAP:
+            return True
+        try:
+            return not await asyncio.to_thread(has_inner_speech, start, end)
+        except Exception as exc:
+            print(f"[edit] Dressing check unavailable ({type(exc).__name__}); keeping gap")
+            return False
+
+    merged: list[list[float]] = []
+    for start, end in sorted(cut_ranges):
+        if merged and await dressing(merged[-1][1], start):
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    if merged and await dressing(0.0, merged[0][0]):
+        merged[0][0] = 0.0
+    if merged and await dressing(merged[-1][1], duration):
+        merged[-1][1] = duration
+    return [(start, end) for start, end in merged]
+
+
+def _has_inner_speech(audio_path: Path, start: float, end: float, duration: float) -> bool:
+    """VAD speech deeper in the gap than spill from the words at its edges."""
+    return any(
+        s < end - _EDGE_SPILL and e > start + _EDGE_SPILL
+        for s, e in _gap_speech(audio_path, start, end, duration)
+    )
+
+
+def _gap_speech(
     audio_path: Path, start: float, end: float, duration: float
-) -> bool:
-    """Check a proposed extension with the worker's bundled Silero VAD, offline."""
+) -> list[tuple[float, float]]:
+    """Speech spans overlapping a proposed extension, from the worker's bundled
+    Silero VAD, offline. The decode includes context so edge words are whole."""
     import numpy as np
     from faster_whisper.vad import VadOptions, get_speech_timestamps
 
@@ -295,10 +366,11 @@ def _gap_has_speech(
     spans = get_speech_timestamps(
         samples, VadOptions(min_silence_duration_ms=100, speech_pad_ms=100)
     )
-    return any(
-        offset + span["start"] / 16000 < end and offset + span["end"] / 16000 > start
+    return [
+        (offset + span["start"] / 16000, offset + span["end"] / 16000)
         for span in spans
-    )
+        if offset + span["start"] / 16000 < end and offset + span["end"] / 16000 > start
+    ]
 
 
 def _nearest_edge(speech: list[tuple[float, float]], point: float, edge: int) -> float:

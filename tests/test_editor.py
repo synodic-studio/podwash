@@ -319,7 +319,7 @@ def test_imprecise_boundary_inside_word_does_not_expand_into_more_speech():
 async def test_gap_verification_preserves_untranscribed_conversation(monkeypatch):
     # Journal: Whisper resumes at 168.70, but actual speech resumes at 152.22.
     # Veto the entire extension rather than trusting VAD for a word-level cut.
-    monkeypatch.setattr(editor, "_gap_has_speech", lambda *args: True, raising=False)
+    monkeypatch.setattr(editor, "_gap_speech", lambda path, a, b, d: [(a + 1.5, b)])
     cuts = await editor._verify_gap_extensions(
         Path("source.mp3"), [(63.58, 150.72)], [(53.28, 168.70)], 200
     )
@@ -328,7 +328,7 @@ async def test_gap_verification_preserves_untranscribed_conversation(monkeypatch
 
 @pytest.mark.asyncio
 async def test_gap_verification_still_removes_verified_dead_space(monkeypatch):
-    monkeypatch.setattr(editor, "_gap_has_speech", lambda *args: False, raising=False)
+    monkeypatch.setattr(editor, "_gap_speech", lambda *args: [])
     assert await editor._verify_gap_extensions(
         Path("source.mp3"), [(40, 60)], [(30, 80)], 100
     ) == [(30, 80)]
@@ -339,7 +339,7 @@ async def test_gap_detector_failure_preserves_audio(monkeypatch):
     def unavailable(*args):
         raise ImportError("optional worker dependency missing")
 
-    monkeypatch.setattr(editor, "_gap_has_speech", unavailable, raising=False)
+    monkeypatch.setattr(editor, "_gap_speech", unavailable)
     assert await editor._verify_gap_extensions(
         Path("source.mp3"), [(40, 60)], [(30, 80)], 100
     ) == [(40, 60)]
@@ -350,7 +350,84 @@ async def test_gap_verification_does_not_shrink_the_classified_ad(monkeypatch):
     def should_not_run(*args):
         raise AssertionError("No extension to inspect")
 
-    monkeypatch.setattr(editor, "_gap_has_speech", should_not_run, raising=False)
+    monkeypatch.setattr(editor, "_gap_speech", should_not_run)
     assert await editor._verify_gap_extensions(
         Path("source.mp3"), [(40, 60)], [(40, 60)], 100
     ) == [(40, 60)]
+
+
+# --- ad dressing between cuts ----------------------------------------------
+
+
+def _no_inner_speech(a, b):
+    return False
+
+
+@pytest.mark.asyncio
+async def test_music_between_two_cuts_is_removed():
+    # Journal: break hand-off, 15s of break music, then the sponsor read.
+    speech = [(700, 718.3), (720.18, 723.7), (738.72, 761.28), (770, 800)]
+    assert await editor._absorb_dressing(
+        [(720.18, 723.7), (738.72, 761.28)], speech, 900, _no_inner_speech
+    ) == [(720.18, 761.28)]
+
+
+@pytest.mark.asyncio
+async def test_word_length_scraps_between_post_rolls_and_at_file_end_are_removed():
+    # Journal tail: 3s stubs between credits and two post-rolls, then a 2.6s
+    # "Restrictions apply." Whisper never transcribed before the file ends.
+    speech = [(1100, 1186.64), (1200.38, 1216.96), (1220.26, 1248.92), (1252.08, 1277.8)]
+    cuts = [(1186.64, 1216.96), (1220.26, 1248.92), (1252.08, 1277.8)]
+    assert await editor._absorb_dressing(cuts, speech, 1280.37, lambda a, b: True) == [
+        (1186.64, 1280.37)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_untranscribed_conversation_between_cuts_is_kept():
+    cuts = [(100, 110), (125, 135)]
+    assert await editor._absorb_dressing(cuts, [], 200, lambda a, b: True) == cuts
+
+
+@pytest.mark.asyncio
+async def test_short_untranscribed_blip_between_ads_is_removed():
+    # Journal: a 0.7s sung audio logo between two post-rolls reads as speech.
+    cuts = [(1220.26, 1248.92), (1252.08, 1277.8)]
+    assert await editor._absorb_dressing(cuts, [], 1300, lambda a, b: True) == [
+        (1220.26, 1277.8)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_dressing_check_failure_keeps_gap():
+    def unavailable(a, b):
+        raise ImportError("optional worker dependency missing")
+
+    cuts = [(100, 110), (125, 135)]
+    assert await editor._absorb_dressing(cuts, [], 200, unavailable) == cuts
+
+
+@pytest.mark.asyncio
+async def test_content_between_cuts_is_kept():
+    speech = [(100, 110), (130, 135), (140, 150)]
+    cuts = [(100, 110), (140, 150)]
+    assert await editor._absorb_dressing(cuts, speech, 200, _no_inner_speech) == cuts
+
+
+@pytest.mark.asyncio
+async def test_long_untranscribed_stretch_between_cuts_is_kept():
+    cuts = [(0, 10), (60, 70)]
+    assert await editor._absorb_dressing(cuts, [], 200, _no_inner_speech) == cuts
+
+
+@pytest.mark.asyncio
+async def test_spill_from_neighboring_words_does_not_veto_extension(monkeypatch):
+    # Journal: VAD runs 0.3s past "...future with AI." into the break music and
+    # 0.37s past the ad's last word. Cut past the content spill, keep the rest.
+    spans = {"start": [(29.7, 30.3)], "end": [(59.6, 60.37)]}
+    monkeypatch.setattr(
+        editor, "_gap_speech", lambda path, a, b, d: spans["start" if a == 30 else "end"]
+    )
+    assert await editor._verify_gap_extensions(
+        Path("source.mp3"), [(40, 60)], [(30, 80)], 100
+    ) == [(30.3, 80)]

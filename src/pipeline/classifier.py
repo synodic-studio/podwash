@@ -58,6 +58,99 @@ _PRE_ROLL_CUTOFF_SECONDS = 180
 _TIMESTAMP_DECIMALS = 1
 
 
+# Hand-offs into and out of an ad break exist only to frame the ad. The model
+# is asked to fold them into the ad, but drops them often enough that a
+# transition sentence directly beside an ad is attached deterministically.
+_BREAK_INTO = re.compile(
+    r"(?:after (?:the|this|a|a quick|a short|these) (?:break|messages?)"
+    r"|(?:we'll|we will|i'll) be (?:right )?back|stick around|stay with us"
+    r"|when we (?:come back|return)|right after this|more after this"
+    r"|back in (?:a|just a) (?:moment|minute|sec(?:ond)?)"
+    r"|(?:take|taking) a (?:quick |short )?break)",
+    re.I,
+)
+_BREAK_OUT = re.compile(r"\b(?:and )?(?:we're|we are) back\b|\bwelcome back\b", re.I)
+
+# How far a transition may sit from its ad, with only non-dialog audio between.
+_MAX_TRANSITION_GAP_SECONDS = 30
+
+
+def _attach_break_transitions(ads: list[dict], segments: list[dict]) -> list[dict]:
+    """Extend each ad over the transition sentence directly before or after it.
+
+    Only the sentence holding the transition phrase is taken, using word
+    timings when present, and only when no other speech lies between it and
+    the ad.
+    """
+    ordered = sorted(segments, key=lambda s: float(s["start"]))
+    for ad in ads:
+        before = [s for s in ordered if float(s["end"]) <= float(ad["start"]) + 0.05]
+        if before:
+            seg = before[-1]
+            gap = float(ad["start"]) - float(seg["end"])
+            text = str(seg.get("text", ""))
+            match = _last_match(_BREAK_INTO, text)
+            if match and re.search(r"[.?!]\s+\S", text[match.end():]):
+                match = None  # the hand-off is not the last sentence before the ad
+            if match and gap <= _MAX_TRANSITION_GAP_SECONDS:
+                ad["start"] = min(float(ad["start"]), _sentence_start(seg, match.start()))
+                ad["reason"] = f"{ad.get('reason', '')}; break transition attached".strip("; ")
+        after = [s for s in ordered if float(s["start"]) >= float(ad["end"]) - 0.05]
+        if after:
+            seg = after[0]
+            gap = float(seg["start"]) - float(ad["end"])
+            text = str(seg.get("text", ""))
+            match = _BREAK_OUT.search(text)
+            if match and re.search(r"[.?!]\s", text[: match.start()]):
+                match = None  # the return is not the first sentence after the ad
+            if match and gap <= _MAX_TRANSITION_GAP_SECONDS:
+                ad["end"] = max(float(ad["end"]), _sentence_end(seg, match.end()))
+                ad["reason"] = f"{ad.get('reason', '')}; break transition attached".strip("; ")
+    return ads
+
+
+def _last_match(pattern: re.Pattern, text: str) -> re.Match | None:
+    matches = list(pattern.finditer(text))
+    return matches[-1] if matches else None
+
+
+def _word_spans(seg: dict) -> list[tuple[int, int, dict]]:
+    """Character span of each timed word within the segment text."""
+    text, spans, cursor = str(seg.get("text", "")), [], 0
+    for word in seg.get("words") or []:
+        token = str(word.get("word", "")).strip()
+        idx = text.find(token, cursor) if token else -1
+        if idx == -1 or word.get("start") is None or word.get("end") is None:
+            return []
+        spans.append((idx, idx + len(token), word))
+        cursor = idx + len(token)
+    return spans
+
+
+def _sentence_start(seg: dict, char: int) -> float:
+    """Start time of the sentence containing character `char`."""
+    sentence = max(
+        (m.end() for m in re.finditer(r"[.?!]\s", str(seg.get("text", ""))[:char])),
+        default=0,
+    )
+    for lo, hi, word in _word_spans(seg):
+        if hi > sentence:
+            return float(word["start"])
+    return float(seg["start"])
+
+
+def _sentence_end(seg: dict, char: int) -> float:
+    """End time of the sentence containing character `char`."""
+    text = str(seg.get("text", ""))
+    stop = re.search(r"[.?!](?:\s|$)", text[char:])
+    sentence_end = char + stop.end() if stop else len(text)
+    spans = _word_spans(seg)
+    inside = [word for lo, hi, word in spans if lo < sentence_end]
+    if spans and inside:
+        return float(inside[-1]["end"])
+    return float(seg["end"])
+
+
 def _load_prompt() -> str:
     """Load the ad detection prompt template."""
     return (PROMPTS_DIR / "ad_detection.txt").read_text(encoding="utf-8")
@@ -239,9 +332,9 @@ async def classify_ads(
     model_filtered = [
         s for s in all_segments if s.get("confidence", 0) >= confidence_threshold
     ]
-    filtered = _merge_ad_segments(
-        model_filtered,
-        _detect_obvious_ad_segments(segments),
+    filtered = _attach_break_transitions(
+        _merge_ad_segments(model_filtered, _detect_obvious_ad_segments(segments)),
+        segments,
     )
 
     elapsed_ms = int((time.monotonic() - start) * 1000)

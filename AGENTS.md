@@ -1,12 +1,12 @@
 # podwash
 
 Self-hosted podcast ad-skipping proxy. Fetches RSS feeds, transcribes
-episodes with Whisper, detects ads with Codex, cuts them out with
+episodes with Whisper, detects ads with an LLM classifier, cuts them out with
 ffmpeg, and re-serves clean RSS feeds.
 
 ## Architecture
 
-**Pipeline**: RSS poll → download MP3 → Whisper transcription → Codex
+**Pipeline**: RSS poll → download MP3 → Whisper transcription → LLM
 ad classification → ffmpeg ad removal → serve via proxy RSS feed.
 
 **Processing is hybrid**: new episodes discovered during RSS polling
@@ -16,7 +16,7 @@ episodes are processed on-demand when a podcast client requests audio
 
 **Two-host topology**: a thin server image (FastAPI, RSS, queue API,
 file serving) is meant to live on a small always-on host. The heavy
-pipeline (Whisper + Codex + ffmpeg) runs as a separate worker process
+pipeline (Whisper + LLM classifier + ffmpeg) runs as a separate worker process
 that claims jobs from the server's queue API. Both halves can also run
 on a single machine for local development — the worker just polls
 `http://localhost:8080`.
@@ -25,19 +25,15 @@ on a single machine for local development — the worker just polls
 
 - `src/api/` — FastAPI app, routes (feeds, audio, management, queue)
 - `src/pipeline/` — Processing stages: downloader, transcriber, classifier, editor
-  The editor keeps individual word intervals, snaps approximate boundaries only
-  within 50 ms of a word edge, and verifies adjacent transcript gaps with the worker's bundled local Silero VAD
-  before absorbing them. A gap containing detected speech, or a failed VAD check,
-  is preserved. Boundaries inside known speech are not padded; padding applies
-  only without speech timings.
+  See What Gets Trimmed below for how cut boundaries are chosen.
 - `src/feeds/` — RSS parsing (feedparser) and generation (feedgen)
 - `src/database/` — SQLite via raw sqlite3, Pydantic models, CRUD queries
 - `src/scheduler.py` — APScheduler background jobs (poll every 15min, cleanup every 6hr, watchdog every 5min)
 - `src/alerting.py` — Telegram alerter (env-configured, used by worker + watchdog)
 - `src/worker/` — Worker loop, preflight, crash wrapper, idle watchdog
-- `src/heal.py` — Headless self-heal CLI; spawns `Codex -p` to fix the repo
+- `src/heal.py` — Headless self-heal CLI; spawns `claude -p` to fix the repo
 - `src/config.py` — YAML config + env var overrides
-- `prompts/ad_detection.txt` — Codex prompt for ad + credits classification
+- `prompts/ad_detection.txt` — LLM prompt for ad + credits classification
 - `src/static/submit.html` — Web UI for submitting feeds
 
 ## Running
@@ -192,7 +188,7 @@ clearly-marked test message; the throttle is bypassed.
 ## Self-healing layers
 
 The recovery posture is **self-heal first, Telegram second** — operator
-attention is the expensive resource, a headless Codex session is
+attention is the expensive resource, a headless Claude Code session is
 the cheap one.
 
 1. **Worker preflight (`src/worker/preflight.py`)** — runs on every
@@ -212,7 +208,7 @@ the cheap one.
    - writes the stderr tail + exit code to an incident file under
      `/tmp/podwash-worker-wrapper/`,
    - shells out to `python -m src.heal --incident-file=… --telegram-on-escalate`,
-     which spawns headless `Codex -p` (with
+     which spawns headless `claude -p` (with
      `--permission-mode bypassPermissions` so the agent can run Bash
      without prompting, and `--max-budget-usd 5` so a confused agent
      can't burn dollars in a loop) and lets it diagnose + fix in-repo
@@ -224,7 +220,7 @@ the cheap one.
      then sleeps `SLEEP_AFTER_BURST_SECONDS` (default 1hr).
    - **Daily cap:** if there are already `PODWASH_HEAL_MAX_PER_DAY`
      (default 6) heal attempts in the last 24h, the next failure
-     escalates directly to Telegram instead of spawning Codex —
+     escalates directly to Telegram instead of spawning Claude Code —
      something is genuinely flapping.
 3. **Mac-side idle watchdog (`src/worker/idle_watchdog.py`)** —
    separate launchd job (`StartInterval=300`) that runs as a one-shot
@@ -259,6 +255,39 @@ Alerts are throttled per `(subsystem, kind)` to one per hour (state in
 transcripts are kept in `~/Library/Logs/podwash-worker/heal/` for
 after-the-fact review.
 
+## Dynamic ad insertion (verification gotcha)
+
+Podcast CDNs re-insert ads per request. The same enclosure URL returns a **different file on every download** — different ads, at different offsets, with a different total duration. On one Big Picture episode that was a ~190s swing (353,714,483 vs 345,995,828 bytes) over a few hours; size is stable across back-to-back fetches but not across hours.
+
+**So the obvious verification method is wrong.** Never check a cut by re-downloading the source and comparing timestamps against the stored `ad_segments_json` — that compares a transcript of one rendition against the audio of another, and the mismatch looks exactly like a timestamp bug.
+
+Ad load also varies by **source IP**, and this is stable and reproducible rather than random. Measured on the same episode, same minute: home residential (Comcast, Colorado) 345,995,828 bytes vs the Vultr datacenter (Illinois) 347,805,589 — the datacenter pulls ~45s more ads. A Tor exit in Norway returned byte-identical content to the home IP, so geo-shifting to Europe does nothing for this publisher.
+
+This is a reason to keep the download in the worker (on the home network) rather than moving it to the server: pulling episodes from the Vultr box would add ~45s of ads to every episode before Whisper ever sees them.
+
+To verify a cut, transcribe the **published clean audio** (`/audio/clean/{token}.mp3`) and look for ad language in it. That file is a fixed artifact and is the only rendition-independent evidence. Note it is deleted by retention, so check before it ages out.
+
+## Throughput and `worker.stale_minutes`
+
+`stale_minutes` is a **whole-pipeline budget** (download + Whisper + LLM classifier + ffmpeg), not just a download timeout, and the server uses the same value to decide when an in-flight claim is stale enough to reset. Both copies of `config.yml` — the Mac worker's and the remote's at `/opt/podwash` — must agree.
+
+On the M1 Air worker, Whisper `base`/`int8` runs at **~6.8x realtime**. Download is not the bottleneck (~7.7 MB/s, so a 353MB episode lands in under a minute). Transcription dominates:
+
+- 2h episode → ~18 min transcribe, ~25 min end-to-end
+- 3.3h episode → ~29 min transcribe, ~40 min end-to-end
+
+Feeds vary enormously in episode length — The Big Picture is ~2h median / 3.3h max, while Quanta is ~24 min median. `stale_minutes` is 90, which leaves a long episode room to absorb CPU contention. When adding a long-form feed, check its duration distribution against this budget.
+
+Note that a timed-out job is **not** stuck where its status says: the worker never reports intermediate stages, so an episode reads `downloading` for the entire pipeline. `status='downloading'` means "in flight", nothing more. `max_retries: 3` means a job that keeps timing out burns 3 full budgets before failing permanently.
+
+## What Gets Trimmed
+
+Ads, self-promo, intro credits and closing credits are removable. Break hand-offs ("we'll be right back", "after this break") and returns ("and we're back") count as part of the ad they frame: the prompt asks the model to merge them, and `_attach_break_transitions` in `src/pipeline/classifier.py` attaches a hand-off that is the last sentence before an ad, or a return that is the first sentence after one, when only non-dialog audio separates them.
+
+Non-dialog audio is trimmed only where it touches a cut. The transcript doubles as a speech map, so the gaps between words are music and silence. `_resolve_cut_ranges` in `src/pipeline/editor.py` walks each ad boundary outward to the nearest spoken word, and VAD vetoes an extension that holds speech Whisper missed. Audio stranded between two cuts, or between a cut and a file edge, goes too when it holds no transcribed words and is either under 5 s or under 30 s with no VAD speech inside; anything under 3 s goes regardless. A pre-roll ad therefore takes the show's theme music with it, and playback starts on the first spoken word.
+
+`ad_boundary_padding` applies only without speech timings. `_SNAP_TOLERANCE` absorbs the one-decimal rounding of classifier timestamps.
+
 ## Dependencies
 
 Python 3.12, managed by uv. Key deps: FastAPI, faster-whisper,
@@ -288,7 +317,7 @@ Linting: `uv run ruff check src/`
 4. If not yet processed: serves a short "processing" clip and triggers
    the pipeline in the background.
 5. Pipeline: download → transcribe (Whisper) → classify ads+credits
-   (Codex) → cut (ffmpeg).
+   (LLM) → cut (ffmpeg).
 6. Next request serves the cleaned audio.
 7. Intermediate files (original MP3, transcript) are cleaned up after
    processing.
