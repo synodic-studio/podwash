@@ -38,6 +38,7 @@ async def cut_ads(
     ad_segments: list[dict],
     padding: float = 0.5,
     transcript_segments: list[dict] | None = None,
+    keep_segments_out: list[tuple[float, float]] | None = None,
 ) -> ProcessingLog:
     """
     Remove ad segments from audio using ffmpeg filter_complex.
@@ -53,6 +54,9 @@ async def cut_ads(
         transcript_segments: Whisper transcript segments. When supplied, ad
             adjacent gaps are checked with local VAD before cut expansion.
             Detected speech or a failed check preserves the gap.
+        keep_segments_out: When supplied, filled with the source-time ranges
+            the output audio is made of, in order. A copied original is one
+            open-ended range.
 
     Returns:
         ProcessingLog with editing stats.
@@ -63,6 +67,8 @@ async def cut_ads(
     if not ad_segments:
         # No ads to cut — just copy the file
         await _run_ffmpeg_copy(audio_path, output_path)
+        if keep_segments_out is not None:
+            keep_segments_out[:] = [(0.0, float("inf"))]
         elapsed_ms = int((time.monotonic() - start_time) * 1000)
         return ProcessingLog(
             episode_id=0,
@@ -111,6 +117,8 @@ async def cut_ads(
     if not keep_segments:
         # Everything is an ad? Just copy original as safety measure
         await _run_ffmpeg_copy(audio_path, output_path)
+        if keep_segments_out is not None:
+            keep_segments_out[:] = [(0.0, float("inf"))]
         elapsed_ms = int((time.monotonic() - start_time) * 1000)
         return ProcessingLog(
             episode_id=0,
@@ -160,6 +168,8 @@ async def cut_ads(
     if proc.returncode != 0:
         raise RuntimeError(f"ffmpeg failed: {stderr.decode()[:500]}")
     _assert_nonempty(output_path)
+    if keep_segments_out is not None:
+        keep_segments_out[:] = keep_segments
 
     # Derive from what we actually keep — snapped ranges can overlap each
     # other, so summing the ad spans would double-count.

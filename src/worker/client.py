@@ -69,12 +69,20 @@ class QueueClient:
         ad_segments_json: str | None,
         *,
         claim_token: str,
+        transcript_json: bytes | None = None,
     ) -> dict:
         """Upload the cleaned MP3 + classifier metadata. Uses a long timeout for big files."""
         with processed_audio.open("rb") as f:
+            files = {"audio": (processed_audio.name, f, "audio/mpeg")}
+            if transcript_json:
+                files["transcript"] = (
+                    "transcript.json",
+                    transcript_json,
+                    "application/json",
+                )
             r = self._http.post(
                 f"/api/jobs/{episode_id}/result",
-                files={"audio": (processed_audio.name, f, "audio/mpeg")},
+                files=files,
                 data={"ad_segments_json": ad_segments_json or ""},
                 headers={"X-Claim-Token": claim_token},
                 timeout=300.0,

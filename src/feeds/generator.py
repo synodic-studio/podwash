@@ -43,7 +43,7 @@ def generate_feed_xml(
 
     xml_parts = [
         '<?xml version="1.0" encoding="UTF-8"?>',
-        '<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">',
+        '<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:podcast="https://podcastindex.org/namespace/1.0">',
         "  <channel>",
         f"    <title>{escape(display_name)}</title>",
         f"    <description>Ad-free proxy of {escape(feed.name)}</description>",
@@ -75,10 +75,13 @@ def generate_feed_xml(
         # audio aged out stays put instead of re-announcing itself.
         feed_guid = episode.publication_guid or episode.guid
         pub_date = _format_pub_date(episode.pub_date)
-        desc = (
-            escape(episode.description)
-            if episode.description
-            else escape(episode.title)
+        transcript_url = (
+            f"{base_url}/transcripts/{episode.transcript_token}"
+            if episode.transcript_token
+            else None
+        )
+        desc = escape(
+            _with_transcript_link(episode.description or episode.title, transcript_url)
         )
         # Completed means the same thing to a listener however the episode got
         # queued, so it gets one marker regardless of how it was requested.
@@ -98,6 +101,10 @@ def generate_feed_xml(
             f'      <enclosure url="{escape(audio_url)}" length="{length}" type="audio/mpeg"/>'
         )
         xml_parts.append(f'      <guid isPermaLink="false">{escape(feed_guid)}</guid>')
+        if transcript_url:
+            xml_parts.append(
+                f'      <podcast:transcript url="{escape(transcript_url)}.vtt" type="text/vtt"/>'
+            )
 
         if episode.duration_seconds:
             xml_parts.append(
@@ -110,6 +117,19 @@ def generate_feed_xml(
     xml_parts.append("</rss>")
 
     return "\n".join(xml_parts)
+
+
+def _with_transcript_link(description: str, url: str | None) -> str:
+    """Append a Transcript line as the description's last line.
+
+    Source descriptions are usually HTML, which apps render; plain-text ones
+    get a bare URL that apps turn into a link.
+    """
+    if not url:
+        return description
+    if "<" in description and ">" in description:
+        return f'{description}<p><a href="{url}">Transcript</a></p>'
+    return f"{description}\n\nTranscript: {url}"
 
 
 def _rfc2822_now() -> str:

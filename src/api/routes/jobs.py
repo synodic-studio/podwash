@@ -14,6 +14,7 @@ Claim ownership: the claim returned by /next includes an opaque
 gets 409 — the row is mutated only when the caller still owns it.
 """
 
+import json
 import secrets
 import uuid
 from pathlib import Path
@@ -31,6 +32,7 @@ from fastapi import (
     status,
 )
 
+from src import transcripts
 from src.database import queries
 
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
@@ -97,6 +99,9 @@ async def submit_result(
     request: Request,
     audio: UploadFile = File(..., description="Cleaned MP3"),
     ad_segments_json: str | None = Form(None),
+    transcript: UploadFile | None = File(
+        None, description="Cleaned transcript JSON on the ad-free timeline"
+    ),
     worker: str | None = Header(None, alias="X-Worker-Id"),
     claim_token: str | None = Header(None, alias="X-Claim-Token"),
     _: None = Depends(_require_token),
@@ -164,11 +169,35 @@ async def submit_result(
             except OSError:
                 pass
 
+    if transcript is not None:
+        await _store_transcript(conn, data_dir, episode, transcript)
+
     size_mb = final_path.stat().st_size / (1024 * 1024)
     print(
         f"[jobs] Episode {episode_id} '{episode.title}' completed via worker ({size_mb:.1f}MB)"
     )
     return {"status": "completed", "processed_audio_path": rel_path}
+
+
+async def _store_transcript(conn, data_dir: Path, episode, upload: UploadFile) -> None:
+    """Save the cleaned transcript. Never fails the completed episode."""
+    try:
+        raw = await upload.read(transcripts.MAX_TRANSCRIPT_BYTES + 1)
+        if not raw:
+            return
+        if len(raw) > transcripts.MAX_TRANSCRIPT_BYTES:
+            raise ValueError("transcript too large")
+        segments = transcripts.parse_stored(raw)
+        token = episode.transcript_token or secrets.token_urlsafe(24)
+        out_dir = data_dir / "transcripts"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        tmp = out_dir / f".{token}.{uuid.uuid4().hex}.tmp"
+        tmp.write_text(json.dumps(segments))
+        tmp.replace(out_dir / f"{token}.json")
+        if token != episode.transcript_token:
+            queries.set_transcript_token(conn, episode.id, token)
+    except Exception as exc:
+        print(f"[jobs] Episode {episode.id} transcript not stored: {type(exc).__name__}: {exc}")
 
 
 @router.post("/{episode_id}/fail")

@@ -8,11 +8,14 @@ import time
 import traceback
 from pathlib import Path
 
+import httpx
+
 from src.config import Settings
 from src.pipeline.classifier import classify_ads
 from src.pipeline.downloader import download_episode
 from src.pipeline.editor import cut_ads
 from src.pipeline.transcriber import transcribe_episode
+from src.transcripts import clean_transcript
 
 from .client import Job, QueueClient
 
@@ -34,6 +37,25 @@ def _classifier_kwargs(settings: Settings) -> dict:
         "model": settings.litellm.model,
         "max_tokens": settings.litellm.max_tokens,
     }
+
+
+def _cleaned_transcript_json(
+    episode_id: int,
+    transcript_segments: list[dict],
+    keep_segments: list[tuple[float, float]],
+) -> bytes | None:
+    """Transcript on the ad-free timeline, or None. Never fails the episode."""
+    try:
+        if not keep_segments:
+            return None
+        cleaned = clean_transcript(transcript_segments, keep_segments)
+        return json.dumps(cleaned).encode() if cleaned else None
+    except Exception as exc:
+        print(
+            f"[worker] Episode {episode_id} transcript skipped: "
+            f"{type(exc).__name__}: {exc}"
+        )
+        return None
 
 
 async def _process_and_upload(
@@ -69,18 +91,40 @@ async def _process_and_upload(
     )
 
     # Stage 4: ffmpeg cut
+    keep_segments: list[tuple[float, float]] = []
     await cut_ads(
         original_path,
         processed_path,
         ad_segments,
         padding=settings.processing.ad_boundary_padding,
         transcript_segments=transcript_segments,
+        keep_segments_out=keep_segments,
     )
 
     # Upload — the server flips status to completed and owns the file.
-    client.submit_result(
-        job.episode_id, processed_path, raw_json, claim_token=job.claim_token
+    transcript_json = _cleaned_transcript_json(
+        job.episode_id, transcript_segments, keep_segments
     )
+    try:
+        client.submit_result(
+            job.episode_id,
+            processed_path,
+            raw_json,
+            claim_token=job.claim_token,
+            transcript_json=transcript_json,
+        )
+    except httpx.HTTPStatusError as exc:
+        # A transcript is optional; retry the audio alone unless the claim is
+        # gone (409), which a retry cannot fix.
+        if transcript_json is None or exc.response.status_code == 409:
+            raise
+        print(
+            f"[worker] Episode {job.episode_id} upload with transcript failed "
+            f"({exc.response.status_code}); retrying without it"
+        )
+        client.submit_result(
+            job.episode_id, processed_path, raw_json, claim_token=job.claim_token
+        )
     size_mb = processed_path.stat().st_size / (1024 * 1024)
     print(f"[worker] Episode {job.episode_id} uploaded ({size_mb:.1f}MB)")
 

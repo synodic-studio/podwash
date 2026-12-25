@@ -132,6 +132,7 @@ a row is reset, the stale `clean_token` is cleared so old
 - `/feeds/{slug}.xml` — Proxy RSS feed (subscribe in podcast app)
 - `/audio/{feed_id}/{episode_id}.mp3` — Placeholder or in-progress audio
 - `/audio/clean/{uuid}.mp3` — Completed ad-free audio (UUID from `episodes.clean_token`)
+- `/transcripts/{token}` — Cleaned transcript page; `.txt` and `.vtt` forms alongside (token from `episodes.transcript_token`, noindex, never listed)
 - `/api/feeds` — JSON list of all feeds (GET) / submit new feed (POST)
 - `/api/feeds/{id}/episodes` — Episode list for a feed
 - `/api/episodes/{id}/process` — Manually trigger episode processing
@@ -319,10 +320,16 @@ Linting: `uv run ruff check src/`
 5. Pipeline: download → transcribe (Whisper) → classify ads+credits
    (LLM) → cut (ffmpeg).
 6. Next request serves the cleaned audio.
-7. Intermediate files (original MP3, transcript) are cleaned up after
-   processing.
+7. Intermediate files (original MP3, raw transcript) are cleaned up after
+   processing. The worker first drops the transcript words inside the final
+   cut ranges, shifts the rest onto the ad-free timeline and uploads it with
+   the audio; the server keeps it at `{data_dir}/transcripts/{token}.json`.
+   A missing or rejected transcript never fails the episode.
 8. Processed audio is cleaned up after `retention_days` (default 30);
    the episode resets to `pending` and will reprocess on next request.
+   Transcripts and their tokens survive retention, so the "Transcript"
+   link at the end of the episode description and the `podcast:transcript`
+   tag keep working. A reprocessed episode keeps its token.
 
 ## Slicing Experiments
 

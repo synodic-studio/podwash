@@ -12,7 +12,7 @@ from src.database.db import init_db
 from src.database.models import Feed
 from src.scheduler import start_scheduler
 
-from .routes import audio, feeds, jobs, management
+from .routes import audio, feeds, jobs, management, transcripts
 
 STATIC_DIR = Path(__file__).parent.parent / "static"
 
@@ -60,6 +60,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(audio.router)
     app.include_router(management.router)
     app.include_router(jobs.router)
+    app.include_router(transcripts.router)
 
     @app.get("/")
     async def root():

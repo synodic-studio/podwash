@@ -141,6 +141,10 @@ def _migrate(conn: sqlite3.Connection) -> None:
             "auto_processed",
             "ALTER TABLE episodes ADD COLUMN auto_processed INTEGER NOT NULL DEFAULT 0",
         ),
+        # Address of the cleaned transcript (data_dir/transcripts/<token>.json).
+        # Retention and resets leave it alone: transcripts are small and their
+        # links must keep working after the audio expires.
+        ("transcript_token", "ALTER TABLE episodes ADD COLUMN transcript_token TEXT"),
     ):
         if name not in cols:
             conn.execute(ddl)
@@ -161,6 +165,10 @@ def _migrate(conn: sqlite3.Connection) -> None:
     )
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_episodes_claim_token ON episodes(claim_token)"
+    )
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_episodes_transcript_token "
+        "ON episodes(transcript_token)"
     )
     _backfill_post_migration(conn)
 

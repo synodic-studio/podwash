@@ -849,3 +849,23 @@ def _row_to_episode(row: sqlite3.Row) -> Episode:
     # Drop unmodeled columns (e.g. failed_at) so Pydantic doesn't choke.
     d.pop("failed_at", None)
     return Episode(**d)
+
+
+def set_transcript_token(conn: sqlite3.Connection, episode_id: int, token: str) -> None:
+    """Record where the episode's cleaned transcript lives.
+
+    Callers reuse an existing token, so a reprocessed episode keeps its link
+    and the link shows the newest transcript.
+    """
+    conn.execute(
+        "UPDATE episodes SET transcript_token = ? WHERE id = ?", (token, episode_id)
+    )
+    conn.commit()
+
+def get_episode_by_transcript_token(
+    conn: sqlite3.Connection, token: str
+) -> Episode | None:
+    row = conn.execute(
+        "SELECT * FROM episodes WHERE transcript_token = ?", (token,)
+    ).fetchone()
+    return _row_to_episode(row) if row else None

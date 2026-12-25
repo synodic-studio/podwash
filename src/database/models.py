@@ -60,6 +60,8 @@ class Episode(BaseModel):
     last_seen_at: datetime | None = None
     completed_at: datetime | None = None
     auto_processed: bool = False
+    # Unguessable address of the cleaned transcript; survives retention.
+    transcript_token: str | None = None
     created_at: datetime = Field(default_factory=datetime.now)
 
 
