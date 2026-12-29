@@ -129,7 +129,11 @@ def test_upload_stores_and_serves_transcript(app, client):
     token = queries.get_episode_by_id(conn, ep_id).transcript_token
     assert token
 
-    for suffix, needle in (("", "<h1>Ep</h1>"), (".txt", "Hello world"), (".vtt", "WEBVTT")):
+    for suffix, needle in (
+        ("", "<h1>Ep</h1>"),
+        (".txt", "Hello world"),
+        (".vtt", "WEBVTT"),
+    ):
         r = client.get(f"/transcripts/{token}{suffix}")
         assert r.status_code == 200
         assert needle in r.text
@@ -177,12 +181,16 @@ def test_feed_links_transcript_without_changing_guid():
     xml = generate_feed_xml(feed, [ep], "https://p.example")
     assert "&lt;p&gt;Notes&lt;/p&gt;&lt;p&gt;&lt;a href=" in xml
     assert "https://p.example/transcripts/tok" in xml
-    assert '<podcast:transcript url="https://p.example/transcripts/tok.vtt" type="text/vtt"/>' in xml
+    assert (
+        '<podcast:transcript url="https://p.example/transcripts/tok.vtt" type="text/vtt"/>'
+        in xml
+    )
     assert '<guid isPermaLink="false">pub</guid>' in xml
 
     plain = ep.model_copy(update={"description": "Notes"})
-    assert "Notes\n\nTranscript: https://p.example/transcripts/tok" in generate_feed_xml(
-        feed, [plain], "https://p.example"
+    assert (
+        "Notes\n\nTranscript: https://p.example/transcripts/tok"
+        in generate_feed_xml(feed, [plain], "https://p.example")
     )
     bare = ep.model_copy(update={"transcript_token": None})
     assert "transcripts" not in generate_feed_xml(feed, [bare], "https://p.example")
@@ -205,7 +213,9 @@ def _stub_pipeline(monkeypatch, tmp_path):
         path.write_bytes(b"x")
 
     async def transcribe(src, out, **kw):
-        out.write_text(json.dumps([{"start": 0.0, "end": 1.0, "text": "hi", "words": []}]))
+        out.write_text(
+            json.dumps([{"start": 0.0, "end": 1.0, "text": "hi", "words": []}])
+        )
 
     async def classify(segments, **kw):
         return [], "[]", None

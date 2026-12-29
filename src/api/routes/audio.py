@@ -49,7 +49,11 @@ async def get_clean_audio(clean_token: str, request: Request):
     settings = request.app.state.settings
 
     episode = queries.get_episode_by_clean_token(conn, clean_token)
-    if episode is None or episode.status != EpisodeStatus.COMPLETED or not episode.processed_audio_path:
+    if (
+        episode is None
+        or episode.status != EpisodeStatus.COMPLETED
+        or not episode.processed_audio_path
+    ):
         raise HTTPException(status_code=404, detail="Episode not found")
 
     try:

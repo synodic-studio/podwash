@@ -376,7 +376,12 @@ async def test_music_between_two_cuts_is_removed():
 async def test_word_length_scraps_between_post_rolls_and_at_file_end_are_removed():
     # Journal tail: 3s stubs between credits and two post-rolls, then a 2.6s
     # "Restrictions apply." Whisper never transcribed before the file ends.
-    speech = [(1100, 1186.64), (1200.38, 1216.96), (1220.26, 1248.92), (1252.08, 1277.8)]
+    speech = [
+        (1100, 1186.64),
+        (1200.38, 1216.96),
+        (1220.26, 1248.92),
+        (1252.08, 1277.8),
+    ]
     cuts = [(1186.64, 1216.96), (1220.26, 1248.92), (1252.08, 1277.8)]
     assert await editor._absorb_dressing(cuts, speech, 1280.37, lambda a, b: True) == [
         (1186.64, 1280.37)
@@ -426,7 +431,9 @@ async def test_spill_from_neighboring_words_does_not_veto_extension(monkeypatch)
     # 0.37s past the ad's last word. Cut past the content spill, keep the rest.
     spans = {"start": [(29.7, 30.3)], "end": [(59.6, 60.37)]}
     monkeypatch.setattr(
-        editor, "_gap_speech", lambda path, a, b, d: spans["start" if a == 30 else "end"]
+        editor,
+        "_gap_speech",
+        lambda path, a, b, d: spans["start" if a == 30 else "end"],
     )
     assert await editor._verify_gap_extensions(
         Path("source.mp3"), [(40, 60)], [(30, 80)], 100

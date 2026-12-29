@@ -42,6 +42,7 @@ def _is_obvious_ad_opener(text: str) -> bool:
         pattern.search(text) for pattern in _OBVIOUS_AD_PATTERNS
     )
 
+
 # A sponsor read ends on its call to action, so these close the segment.
 _CTA_MARKERS = (".com", "learn more", "visit")
 
@@ -90,11 +91,15 @@ def _attach_break_transitions(ads: list[dict], segments: list[dict]) -> list[dic
             gap = float(ad["start"]) - float(seg["end"])
             text = str(seg.get("text", ""))
             match = _last_match(_BREAK_INTO, text)
-            if match and re.search(r"[.?!]\s+\S", text[match.end():]):
+            if match and re.search(r"[.?!]\s+\S", text[match.end() :]):
                 match = None  # the hand-off is not the last sentence before the ad
             if match and gap <= _MAX_TRANSITION_GAP_SECONDS:
-                ad["start"] = min(float(ad["start"]), _sentence_start(seg, match.start()))
-                ad["reason"] = f"{ad.get('reason', '')}; break transition attached".strip("; ")
+                ad["start"] = min(
+                    float(ad["start"]), _sentence_start(seg, match.start())
+                )
+                ad["reason"] = (
+                    f"{ad.get('reason', '')}; break transition attached".strip("; ")
+                )
         after = [s for s in ordered if float(s["start"]) >= float(ad["end"]) - 0.05]
         if after:
             seg = after[0]
@@ -105,7 +110,9 @@ def _attach_break_transitions(ads: list[dict], segments: list[dict]) -> list[dic
                 match = None  # the return is not the first sentence after the ad
             if match and gap <= _MAX_TRANSITION_GAP_SECONDS:
                 ad["end"] = max(float(ad["end"]), _sentence_end(seg, match.end()))
-                ad["reason"] = f"{ad.get('reason', '')}; break transition attached".strip("; ")
+                ad["reason"] = (
+                    f"{ad.get('reason', '')}; break transition attached".strip("; ")
+                )
     return ads
 
 
@@ -218,15 +225,24 @@ def _detect_obvious_ad_segments(segments: list[dict]) -> list[dict]:
     return ads
 
 
-def _merge_ad_segments(model_segments: list[dict], guardrail_segments: list[dict]) -> list[dict]:
+def _merge_ad_segments(
+    model_segments: list[dict], guardrail_segments: list[dict]
+) -> list[dict]:
     merged = list(model_segments)
     for guardrail in guardrail_segments:
         for existing in merged:
-            if guardrail["start"] <= existing["end"] and existing["start"] <= guardrail["end"]:
+            if (
+                guardrail["start"] <= existing["end"]
+                and existing["start"] <= guardrail["end"]
+            ):
                 existing["start"] = min(existing["start"], guardrail["start"])
                 existing["end"] = max(existing["end"], guardrail["end"])
-                existing["confidence"] = max(existing.get("confidence", 0), guardrail["confidence"])
-                existing["reason"] = f"{existing.get('reason', '')}; {guardrail['reason']}".strip("; ")
+                existing["confidence"] = max(
+                    existing.get("confidence", 0), guardrail["confidence"]
+                )
+                existing["reason"] = (
+                    f"{existing.get('reason', '')}; {guardrail['reason']}".strip("; ")
+                )
                 break
         else:
             merged.append(guardrail)

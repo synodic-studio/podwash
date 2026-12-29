@@ -17,7 +17,11 @@ from src.config import FeedConfig, Settings
 from src.database import db, queries
 from src.database.models import Episode, EpisodeStatus, Feed
 from src.feeds.generator import generate_feed_xml
-from src.feeds.parser import build_source_identity, normalize_audio_url, parse_feed_content
+from src.feeds.parser import (
+    build_source_identity,
+    normalize_audio_url,
+    parse_feed_content,
+)
 
 
 @pytest.fixture
@@ -72,6 +76,7 @@ def _insert_episode(
 # ---------------------------------------------------------------------------
 # Normalization helpers
 # ---------------------------------------------------------------------------
+
 
 def test_normalize_audio_url_strips_common_tracking_params():
     a = "https://cdn.example/show/ep1.mp3?utm_source=apple&utm_medium=ios"
@@ -137,6 +142,7 @@ def test_parse_feed_content_filters_entries_by_title_include_before_limit():
 # Generator: placeholder vs clean publication
 # ---------------------------------------------------------------------------
 
+
 def test_completion_replaces_placeholder_publication_with_clean_publication(conn):
     feed_id = _make_feed(conn)
     ep_id = _insert_episode(conn, feed_id, guid="source-guid")
@@ -154,7 +160,7 @@ def test_completion_replaces_placeholder_publication_with_clean_publication(conn
     # Completion republishes under a new GUID so an episode the app already
     # archived surfaces again as unplayed.
     assert episode2.publication_guid is not None
-    assert f"<guid isPermaLink=\"false\">{episode2.publication_guid}</guid>" in xml2
+    assert f'<guid isPermaLink="false">{episode2.publication_guid}</guid>' in xml2
     assert "source-guid" not in xml2
     # Still exactly one item — the placeholder publication is gone.
     assert xml2.count("<item>") == 1
@@ -165,9 +171,7 @@ def test_get_visible_episodes_filters_hidden_rows(conn):
     feed_id = _make_feed(conn)
     visible = _insert_episode(conn, feed_id, guid="g1")
     hidden = _insert_episode(conn, feed_id, guid="g2")
-    conn.execute(
-        "UPDATE episodes SET publication_state='hidden' WHERE id=?", (hidden,)
-    )
+    conn.execute("UPDATE episodes SET publication_state='hidden' WHERE id=?", (hidden,))
     conn.commit()
     rows = queries.get_visible_episodes_for_feed(conn, feed_id)
     ids = {ep.id for ep in rows}
@@ -247,6 +251,7 @@ def test_poll_inserted_episodes_are_hidden_pending_auto_processed(conn):
 # Polling: merge / update / hide
 # ---------------------------------------------------------------------------
 
+
 def test_upsert_episode_from_poll_inserts_new_row(conn):
     feed_id = _make_feed(conn)
     ep = Episode(
@@ -318,6 +323,7 @@ def test_mark_feed_poll_visibility_hides_absent_rows(conn):
 # Cleanup semantics
 # ---------------------------------------------------------------------------
 
+
 def test_mark_completed_sets_completed_at(conn):
     feed_id = _make_feed(conn)
     ep_id = _insert_episode(conn, feed_id, guid="g1")
@@ -370,9 +376,7 @@ def test_cleanup_preserves_recently_completed(tmp_path, conn):
     queries.mark_completed(conn, ep_id, "feed_1/ep_1/processed.mp3", None)
     # completed_at is now() by default; created_at could be old.
     old_created = (datetime.now() - timedelta(days=400)).isoformat()
-    conn.execute(
-        "UPDATE episodes SET created_at=? WHERE id=?", (old_created, ep_id)
-    )
+    conn.execute("UPDATE episodes SET created_at=? WHERE id=?", (old_created, ep_id))
     conn.commit()
     abs_path = tmp_path / "feed_1/ep_1/processed.mp3"
     abs_path.parent.mkdir(parents=True, exist_ok=True)
@@ -384,9 +388,7 @@ def test_cleanup_preserves_recently_completed(tmp_path, conn):
 
     scheduler._cleanup_old(conn, settings)
 
-    row = conn.execute(
-        "SELECT status FROM episodes WHERE id=?", (ep_id,)
-    ).fetchone()
+    row = conn.execute("SELECT status FROM episodes WHERE id=?", (ep_id,)).fetchone()
     assert row["status"] == "completed"
 
 
@@ -428,12 +430,16 @@ def test_cleanup_keeps_latest_eight_auto_processed_even_when_old(tmp_path, conn)
 # Feed route + max_episodes
 # ---------------------------------------------------------------------------
 
+
 def _build_app(tmp_path, *, max_episodes=0, slug="show"):
     settings = Settings()
     settings.data_dir = str(tmp_path)
     settings.feeds = [
         FeedConfig(
-            name=slug, url="http://show.example/rss", slug=slug, max_episodes=max_episodes
+            name=slug,
+            url="http://show.example/rss",
+            slug=slug,
+            max_episodes=max_episodes,
         )
     ]
     return create_app(settings), settings
@@ -484,6 +490,7 @@ def test_max_episodes_limits_generated_rss(tmp_path):
 # ---------------------------------------------------------------------------
 # End-to-end: poll + complete + repoll
 # ---------------------------------------------------------------------------
+
 
 def test_repeated_polls_and_completion_produce_single_visible_item(conn):
     feed_id = _make_feed(conn)
@@ -545,14 +552,22 @@ def test_poll_only_auto_queues_recent_episodes(conn):
     now = datetime.now(timezone.utc)
     # Two recent episodes, then a deep back catalogue well past the window.
     eps = [
-        Episode(feed_id=feed_id, guid=f"r{i}", title=f"recent {i}",
-                source_audio_url=f"http://x/r{i}.mp3",
-                pub_date=now - timedelta(days=i))
+        Episode(
+            feed_id=feed_id,
+            guid=f"r{i}",
+            title=f"recent {i}",
+            source_audio_url=f"http://x/r{i}.mp3",
+            pub_date=now - timedelta(days=i),
+        )
         for i in range(2)
     ] + [
-        Episode(feed_id=feed_id, guid=f"o{i}", title=f"old {i}",
-                source_audio_url=f"http://x/o{i}.mp3",
-                pub_date=now - timedelta(days=400 + i))
+        Episode(
+            feed_id=feed_id,
+            guid=f"o{i}",
+            title=f"old {i}",
+            source_audio_url=f"http://x/o{i}.mp3",
+            pub_date=now - timedelta(days=400 + i),
+        )
         for i in range(20)
     ]
 
@@ -566,7 +581,8 @@ def test_poll_only_auto_queues_recent_episodes(conn):
         r["guid"]: r
         for r in conn.execute(
             "SELECT guid, status, auto_processed, publication_state,"
-            " is_active FROM episodes WHERE feed_id = ?", (feed_id,)
+            " is_active FROM episodes WHERE feed_id = ?",
+            (feed_id,),
         ).fetchall()
     }
 
@@ -634,7 +650,10 @@ def test_tap_requested_completion_uses_same_pipe_prefix(conn):
     """A completed episode reads the same whether tapped or auto-queued."""
     feed_id = _make_feed(conn)
     ep_id = _insert_episode(
-        conn, feed_id, guid="tapped-guid", title="Tapped Episode",
+        conn,
+        feed_id,
+        guid="tapped-guid",
+        title="Tapped Episode",
         auto_processed=False,
     )
     queries.mark_completed(conn, ep_id, "feed_1/ep_9/processed.mp3", None)
@@ -675,8 +694,8 @@ def test_publication_guid_survives_expiry_but_changes_on_reprocess(tmp_path, con
     scheduler._cleanup_old(conn, settings)
     expired = queries.get_episode_by_id(conn, ep_id)
     assert expired.status == EpisodeStatus.NEW
-    assert expired.clean_token is None          # dead URL stops resolving
-    assert expired.publication_guid == first    # identity unchanged
+    assert expired.clean_token is None  # dead URL stops resolving
+    assert expired.publication_guid == first  # identity unchanged
 
     feed = queries.get_feed_by_id(conn, feed_id)
     assert first in generate_feed_xml(feed, [expired], "http://podwash")

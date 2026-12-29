@@ -25,12 +25,14 @@ def _transcribe_sync(audio_path: str, model_size: str, compute_type: str) -> lis
         }
         if segment.words:
             for word in segment.words:
-                seg_data["words"].append({
-                    "start": word.start,
-                    "end": word.end,
-                    "word": word.word,
-                    "probability": round(word.probability, 3),
-                })
+                seg_data["words"].append(
+                    {
+                        "start": word.start,
+                        "end": word.end,
+                        "word": word.word,
+                        "probability": round(word.probability, 3),
+                    }
+                )
         result.append(seg_data)
 
     return result

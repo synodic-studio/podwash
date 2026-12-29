@@ -813,7 +813,14 @@ def mark_failed(
                 ELSE publication_state
             END
         WHERE id = ?""",
-        (new_status.value, new_retry, error_message[:500], failed_at, new_status.value, episode_id),
+        (
+            new_status.value,
+            new_retry,
+            error_message[:500],
+            failed_at,
+            new_status.value,
+            episode_id,
+        ),
     )
     conn.commit()
     return new_status
@@ -838,7 +845,13 @@ def count_recent_failures(conn: sqlite3.Connection, hours: int = 24) -> int:
 def _row_to_episode(row: sqlite3.Row) -> Episode:
     """Convert a database row to an Episode model."""
     d = dict(row)
-    for field in ("pub_date", "created_at", "claimed_at", "last_seen_at", "completed_at"):
+    for field in (
+        "pub_date",
+        "created_at",
+        "claimed_at",
+        "last_seen_at",
+        "completed_at",
+    ):
         val = d.get(field)
         if val:
             d[field] = datetime.fromisoformat(val)
@@ -861,6 +874,7 @@ def set_transcript_token(conn: sqlite3.Connection, episode_id: int, token: str) 
         "UPDATE episodes SET transcript_token = ? WHERE id = ?", (token, episode_id)
     )
     conn.commit()
+
 
 def get_episode_by_transcript_token(
     conn: sqlite3.Connection, token: str

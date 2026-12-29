@@ -52,7 +52,10 @@ def _check_secrets(settings: Settings) -> CheckResult:
     missing: list[str] = []
     if not settings.worker.token:
         missing.append("WORKER_TOKEN (or `pass show podwash-worker-token`)")
-    if settings.processing.classifier_backend == "claude" and not settings.anthropic_api_key:
+    if (
+        settings.processing.classifier_backend == "claude"
+        and not settings.anthropic_api_key
+    ):
         missing.append("ANTHROPIC_API_KEY (or `pass show anthropic-api-key`)")
     if missing:
         return (
@@ -129,9 +132,7 @@ def _check_openai_compatible(settings: Settings) -> CheckResult:
     try:
         import httpx
 
-        headers = (
-            {"Authorization": f"Bearer {cfg.api_key}"} if cfg.api_key else {}
-        )
+        headers = {"Authorization": f"Bearer {cfg.api_key}"} if cfg.api_key else {}
         with httpx.Client(timeout=30) as client:
             resp = client.post(
                 f"{cfg.base_url.rstrip('/')}/chat/completions",

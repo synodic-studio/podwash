@@ -53,7 +53,11 @@ def clean_transcript(
                 i = locate((float(w["start"]) + float(w["end"])) / 2)
                 if i is not None:
                     kept.append(
-                        (shift(float(w["start"]), i), shift(float(w["end"]), i), w["word"])
+                        (
+                            shift(float(w["start"]), i),
+                            shift(float(w["end"]), i),
+                            w["word"],
+                        )
                     )
             if not kept:
                 continue

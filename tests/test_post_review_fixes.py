@@ -117,9 +117,7 @@ def test_legacy_clean_row_survives_guid_rotation_after_migrate(tmp_path):
         title="t",
         source_audio_url="https://cdn.example/show/ep1.mp3?utm=b",
         pub_date=datetime(2026, 1, 1, tzinfo=timezone.utc),
-        source_identity=normalize_audio_url(
-            "https://cdn.example/show/ep1.mp3?utm=b"
-        ),
+        source_identity=normalize_audio_url("https://cdn.example/show/ep1.mp3?utm=b"),
     )
     new_id, inserted = queries.upsert_episode_from_poll(
         conn, ep, seen_at=datetime.now(timezone.utc)
@@ -374,9 +372,7 @@ async def test_fetcher_rejects_redirect_to_private_ip(monkeypatch):
 
 
 def test_mark_failed_if_claimed_returns_none_when_claim_cleared_between_calls(conn):
-    feed_id = queries.upsert_feed(
-        conn, Feed(name="x", source_url="http://x", slug="x")
-    )
+    feed_id = queries.upsert_feed(conn, Feed(name="x", source_url="http://x", slug="x"))
     cur = conn.execute(
         """INSERT INTO episodes
         (feed_id, guid, title, source_audio_url, status, claimed_by, claim_token)
@@ -406,9 +402,7 @@ def test_concurrent_uploads_with_same_claim_do_not_share_temp_path(tmp_path):
     s.worker.max_upload_mb = 50
     app = create_app(s)
     conn = app.state.db
-    feed_id = queries.upsert_feed(
-        conn, Feed(name="x", source_url="http://x", slug="x")
-    )
+    feed_id = queries.upsert_feed(conn, Feed(name="x", source_url="http://x", slug="x"))
     cur = conn.execute(
         """INSERT INTO episodes
         (feed_id, guid, title, source_audio_url, status)

@@ -89,9 +89,7 @@ def test_cleanup_does_not_unlink_outside_data_dir(tmp_path, monkeypatch):
     from src.database import db as db_mod
 
     conn = db_mod.init_db(str(tmp_path))
-    feed_id = queries.upsert_feed(
-        conn, Feed(name="x", source_url="http://x", slug="x")
-    )
+    feed_id = queries.upsert_feed(conn, Feed(name="x", source_url="http://x", slug="x"))
     cur = conn.execute(
         """INSERT INTO episodes
         (feed_id, guid, title, source_audio_url, status, processed_audio_path,

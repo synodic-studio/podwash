@@ -90,9 +90,7 @@ async def fetch_public_feed(
     current = url
     for _ in range(max_redirects + 1):
         _, host = _validate_public_http_url(current)
-        await asyncio.get_running_loop().run_in_executor(
-            None, _validate_hostname, host
-        )
+        await asyncio.get_running_loop().run_in_executor(None, _validate_hostname, host)
         next_url = await _fetch_one(
             current, max_bytes=max_bytes, timeout_seconds=timeout_seconds
         )

@@ -90,9 +90,7 @@ class QueueClient:
         r.raise_for_status()
         return r.json()
 
-    def submit_failure(
-        self, episode_id: int, error: str, *, claim_token: str
-    ) -> dict:
+    def submit_failure(self, episode_id: int, error: str, *, claim_token: str) -> dict:
         """Report a pipeline failure for retry bookkeeping."""
         r = self._http.post(
             f"/api/jobs/{episode_id}/fail",

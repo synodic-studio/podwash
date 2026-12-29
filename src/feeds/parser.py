@@ -137,7 +137,9 @@ def _episodes_from_parsed(
 
     for entry in parsed.entries:
         title = entry.get("title", "Untitled")
-        if include_terms and not any(term in title.casefold() for term in include_terms):
+        if include_terms and not any(
+            term in title.casefold() for term in include_terms
+        ):
             continue
 
         # Find audio enclosure

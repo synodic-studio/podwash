@@ -12,11 +12,31 @@ from src.pipeline.classifier import _detect_obvious_ad_segments
 
 def test_detects_brought_to_you_by_preroll_ad():
     segments = [
-        {"start": 87.9, "end": 91.6, "text": "Coming up on the show, Franklin Leonard on Hollywood."},
-        {"start": 100.2, "end": 102.9, "text": "This message is brought to you by Mariner."},
-        {"start": 102.9, "end": 108.9, "text": "You've built your book. You've built your reputation."},
-        {"start": 120.5, "end": 128.2, "text": "Take the next step in your career at joinmariner.com."},
-        {"start": 137.0, "end": 142.0, "text": "It is so much more fun recording this podcast here."},
+        {
+            "start": 87.9,
+            "end": 91.6,
+            "text": "Coming up on the show, Franklin Leonard on Hollywood.",
+        },
+        {
+            "start": 100.2,
+            "end": 102.9,
+            "text": "This message is brought to you by Mariner.",
+        },
+        {
+            "start": 102.9,
+            "end": 108.9,
+            "text": "You've built your book. You've built your reputation.",
+        },
+        {
+            "start": 120.5,
+            "end": 128.2,
+            "text": "Take the next step in your career at joinmariner.com.",
+        },
+        {
+            "start": 137.0,
+            "end": 142.0,
+            "text": "It is so much more fun recording this podcast here.",
+        },
     ]
 
     ads = _detect_obvious_ad_segments(segments)
@@ -35,7 +55,11 @@ def test_detects_brought_to_you_by_preroll_ad():
 
 def test_obvious_ad_detector_does_not_flag_editorial_mentions():
     segments = [
-        {"start": 10.0, "end": 20.0, "text": "Today's story is about Uber's safety policies."},
+        {
+            "start": 10.0,
+            "end": 20.0,
+            "text": "Today's story is about Uber's safety policies.",
+        },
         {"start": 20.0, "end": 30.0, "text": "The company says its app has changed."},
     ]
 
@@ -56,23 +80,41 @@ class _StubAnthropic:
             {
                 "summary": "1 ad",
                 "ad_segments": [
-                    {"start": 100.2, "end": 128.2, "confidence": 0.95, "type": "pre_roll"},
-                    {"start": 200.0, "end": 210.0, "confidence": 0.10, "type": "mid_roll"},
+                    {
+                        "start": 100.2,
+                        "end": 128.2,
+                        "confidence": 0.95,
+                        "type": "pre_roll",
+                    },
+                    {
+                        "start": 200.0,
+                        "end": 210.0,
+                        "confidence": 0.10,
+                        "type": "mid_roll",
+                    },
                 ],
             }
         )
-        return type(
-            "R", (), {"content": [type("C", (), {"text": body})()]}
-        )()
+        return type("R", (), {"content": [type("C", (), {"text": body})()]})()
 
 
 @pytest.mark.asyncio
-async def test_classify_ads_takes_parsed_segments_and_filters_by_confidence(monkeypatch):
+async def test_classify_ads_takes_parsed_segments_and_filters_by_confidence(
+    monkeypatch,
+):
     """The worker parses the transcript once and hands the segments in."""
     monkeypatch.setattr(classifier, "Anthropic", _StubAnthropic)
     segments = [
-        {"start": 100.2, "end": 102.9, "text": "This message is brought to you by Mariner."},
-        {"start": 120.5, "end": 128.2, "text": "Take the next step at joinmariner.com."},
+        {
+            "start": 100.2,
+            "end": 102.9,
+            "text": "This message is brought to you by Mariner.",
+        },
+        {
+            "start": 120.5,
+            "end": 128.2,
+            "text": "Take the next step at joinmariner.com.",
+        },
         {"start": 200.0, "end": 210.0, "text": "Some ordinary discussion."},
     ]
 
@@ -126,9 +168,14 @@ def _stub_httpx(monkeypatch, payload, captured=None):
 async def test_openai_backend_disables_reasoning_and_parses(monkeypatch):
     """A reasoning model must be told not to think, or it emits no answer."""
     captured = {}
-    body = json.dumps({"summary": "1", "ad_segments": [
-        {"start": 5.2, "end": 33.7, "confidence": 0.99, "type": "pre_roll"}
-    ]})
+    body = json.dumps(
+        {
+            "summary": "1",
+            "ad_segments": [
+                {"start": 5.2, "end": 33.7, "confidence": 0.99, "type": "pre_roll"}
+            ],
+        }
+    )
     _stub_httpx(
         monkeypatch,
         {"choices": [{"message": {"content": body}, "finish_reason": "stop"}]},
@@ -173,10 +220,26 @@ async def test_openai_backend_raises_on_empty_content(monkeypatch):
 def test_detects_support_comes_from_sponsor_opener():
     """The other standard opener, which names the show mid-phrase."""
     segments = [
-        {"start": 0.7, "end": 4.0, "text": "Support for The Daily comes from Instagram."},
-        {"start": 4.0, "end": 12.0, "text": "Instagram teen accounts have built-in protections."},
-        {"start": 12.0, "end": 29.9, "text": "Learn more at instagram.com/teenaccounts."},
-        {"start": 31.7, "end": 35.0, "text": "From New York Times, I'm Michael Barbaro."},
+        {
+            "start": 0.7,
+            "end": 4.0,
+            "text": "Support for The Daily comes from Instagram.",
+        },
+        {
+            "start": 4.0,
+            "end": 12.0,
+            "text": "Instagram teen accounts have built-in protections.",
+        },
+        {
+            "start": 12.0,
+            "end": 29.9,
+            "text": "Learn more at instagram.com/teenaccounts.",
+        },
+        {
+            "start": 31.7,
+            "end": 35.0,
+            "text": "From New York Times, I'm Michael Barbaro.",
+        },
     ]
 
     ads = _detect_obvious_ad_segments(segments)
@@ -191,18 +254,40 @@ def test_detects_support_comes_from_sponsor_opener():
 
 def test_support_pattern_does_not_match_editorial_speech():
     segments = [
-        {"start": 10.0, "end": 20.0, "text": "Support for the bill comes from both parties."},
-        {"start": 20.0, "end": 30.0, "text": "Most of the funding comes from federal grants."},
+        {
+            "start": 10.0,
+            "end": 20.0,
+            "text": "Support for the bill comes from both parties.",
+        },
+        {
+            "start": 20.0,
+            "end": 30.0,
+            "text": "Most of the funding comes from federal grants.",
+        },
     ]
     assert _detect_obvious_ad_segments(segments) == []
 
 
 def test_short_model_segment_is_widened_by_the_guardrail():
     """A correctly-identified ad given a 2s span gets fixed on merge."""
-    model = [{"start": 0.7, "end": 3.0, "confidence": 0.95, "type": "pre_roll",
-              "reason": "Instagram ad read"}]
-    guardrail = [{"start": 0.7, "end": 29.9, "confidence": 0.99, "type": "pre_roll",
-                  "reason": "deterministic"}]
+    model = [
+        {
+            "start": 0.7,
+            "end": 3.0,
+            "confidence": 0.95,
+            "type": "pre_roll",
+            "reason": "Instagram ad read",
+        }
+    ]
+    guardrail = [
+        {
+            "start": 0.7,
+            "end": 29.9,
+            "confidence": 0.99,
+            "type": "pre_roll",
+            "reason": "deterministic",
+        }
+    ]
 
     merged = classifier._merge_ad_segments(model, guardrail)
 
@@ -221,7 +306,9 @@ def _timed(start, text, step=0.4):
 def test_break_handoff_before_ad_is_attached():
     # Journal: the hand-off is followed by 15s of music, then the ad.
     segments = [
-        _timed(714.0, "So they take their midterms. Do you know what happens in November?"),
+        _timed(
+            714.0, "So they take their midterms. Do you know what happens in November?"
+        ),
         _timed(720.0, "That was close. What happened in November is after the break."),
         _timed(738.7, "Now for a quick message from Anthropic."),
     ]

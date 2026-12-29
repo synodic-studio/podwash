@@ -16,6 +16,7 @@ _STATUS_PREFIX = {
     EpisodeStatus.FAILED: "\u2718",  # ✘
 }
 
+
 def generate_feed_xml(
     feed: Feed,
     episodes: list[Episode],
@@ -39,7 +40,7 @@ def generate_feed_xml(
     the only prefix ever seen on one is `|`.
     """
     feed_url = f"{base_url}/feeds/{feed.slug}.xml"
-    display_name = f"\U0001FAE7 {feed.name}"  # 🫧 bubbles prefix
+    display_name = f"\U0001fae7 {feed.name}"  # 🫧 bubbles prefix
 
     xml_parts = [
         '<?xml version="1.0" encoding="UTF-8"?>',

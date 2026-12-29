@@ -279,7 +279,9 @@ async def _verify_gap_extensions(
                     f"[edit] Gap verification unavailable ({type(exc).__name__}); preserving gap"
                 )
                 spans = [(a, b)]
-            inner = [(s, e) for s, e in spans if s < b - _EDGE_SPILL and e > a + _EDGE_SPILL]
+            inner = [
+                (s, e) for s, e in spans if s < b - _EDGE_SPILL and e > a + _EDGE_SPILL
+            ]
             if side == "start":
                 spill = [e for s, e in spans if s <= a + _EDGE_SPILL and e > a]
                 cut_start = start if inner else min(start, max(spill, default=a))
@@ -313,7 +315,9 @@ async def _absorb_dressing(
         try:
             return not await asyncio.to_thread(has_inner_speech, start, end)
         except Exception as exc:
-            print(f"[edit] Dressing check unavailable ({type(exc).__name__}); keeping gap")
+            print(
+                f"[edit] Dressing check unavailable ({type(exc).__name__}); keeping gap"
+            )
             return False
 
     merged: list[list[float]] = []
@@ -329,7 +333,9 @@ async def _absorb_dressing(
     return [(start, end) for start, end in merged]
 
 
-def _has_inner_speech(audio_path: Path, start: float, end: float, duration: float) -> bool:
+def _has_inner_speech(
+    audio_path: Path, start: float, end: float, duration: float
+) -> bool:
     """VAD speech deeper in the gap than spill from the words at its edges."""
     return any(
         s < end - _EDGE_SPILL and e > start + _EDGE_SPILL

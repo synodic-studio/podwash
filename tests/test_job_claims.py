@@ -103,9 +103,7 @@ def test_stale_worker_result_after_reclaim_returns_409(app, client, tmp_path):
     assert token_b != token_a
 
     # Worker B completes first.
-    ok = _upload(
-        client, ep_id, headers=_auth("worker-b", token_b), body=b"new-result"
-    )
+    ok = _upload(client, ep_id, headers=_auth("worker-b", token_b), body=b"new-result")
     assert ok.status_code == 200
 
     # Worker A tries with stale token.
@@ -170,9 +168,7 @@ def test_mark_failed_if_claimed_returns_none_when_mismatched(app):
     conn = app.state.db
     ep_id = _make_pending(conn)
     queries.claim_next_pending(conn, "worker-a")
-    out = queries.mark_failed_if_claimed(
-        conn, ep_id, "worker-b", "bad-token", "err"
-    )
+    out = queries.mark_failed_if_claimed(conn, ep_id, "worker-b", "bad-token", "err")
     assert out is None
 
 

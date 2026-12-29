@@ -127,9 +127,7 @@ def evaluate(
             f"queue has {pending} pending but last claim was "
             f"{silent:.0f} min ago (under {no_claim_minutes} min threshold)"
         )
-    silent_str = (
-        "never seen a claim" if silent == float("inf") else f"{silent:.0f} min"
-    )
+    silent_str = "never seen a claim" if silent == float("inf") else f"{silent:.0f} min"
     return True, (
         f"{pending} episode(s) pending and worker has been silent for "
         f"{silent_str} (>= {no_claim_minutes} min threshold)"
@@ -314,9 +312,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--confirm-window-seconds",
         type=int,
-        default=_env_int(
-            "IDLE_CONFIRM_WINDOW_SECONDS", DEFAULT_CONFIRM_WINDOW_SECONDS
-        ),
+        default=_env_int("IDLE_CONFIRM_WINDOW_SECONDS", DEFAULT_CONFIRM_WINDOW_SECONDS),
     )
     parser.add_argument(
         "--heal-timeout",
@@ -346,9 +342,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
 
-    should_heal, reason = evaluate(
-        snapshot, no_claim_minutes=args.no_claim_minutes
-    )
+    should_heal, reason = evaluate(snapshot, no_claim_minutes=args.no_claim_minutes)
     print(f"[idle-watchdog] {reason}", file=sys.stderr)
     trip_file = args.state_dir / "last-trip.json"
     if not should_heal:
@@ -359,8 +353,7 @@ def main(argv: list[str] | None = None) -> int:
         trip_file, snapshot, window_seconds=args.confirm_window_seconds
     ):
         print(
-            "[idle-watchdog] first tick to trip — waiting for a second "
-            "before healing",
+            "[idle-watchdog] first tick to trip — waiting for a second before healing",
             file=sys.stderr,
         )
         return 0

@@ -123,9 +123,7 @@ def test_snapshot_reports_failure_as_activity(conn):
 def test_snapshot_prefers_newest_activity_of_any_kind(conn):
     old_claim = (datetime.now() - timedelta(hours=3)).isoformat()
     recent_done = (datetime.now() - timedelta(minutes=1)).isoformat()
-    _insert_episode(
-        conn, status="downloading", claimed_at=old_claim, claimed_by="w1"
-    )
+    _insert_episode(conn, status="downloading", claimed_at=old_claim, claimed_by="w1")
     _insert_episode(conn, status="completed", completed_at=recent_done)
     s = queries.queue_health_snapshot(conn)
     assert s["last_claim_at"] == recent_done

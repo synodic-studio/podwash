@@ -197,7 +197,9 @@ async def _store_transcript(conn, data_dir: Path, episode, upload: UploadFile) -
         if token != episode.transcript_token:
             queries.set_transcript_token(conn, episode.id, token)
     except Exception as exc:
-        print(f"[jobs] Episode {episode.id} transcript not stored: {type(exc).__name__}: {exc}")
+        print(
+            f"[jobs] Episode {episode.id} transcript not stored: {type(exc).__name__}: {exc}"
+        )
 
 
 @router.post("/{episode_id}/fail")

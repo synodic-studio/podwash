@@ -84,18 +84,14 @@ def test_cooldown_stamp_handles_corrupt_file(tmp_path: Path) -> None:
 def test_first_trip_does_not_confirm(tmp_path: Path) -> None:
     trip = tmp_path / "last-trip.json"
     snap = _snapshot(pending=1)
-    assert (
-        idle_watchdog._confirm_repeat_trip(trip, snap, window_seconds=1200) is False
-    )
+    assert idle_watchdog._confirm_repeat_trip(trip, snap, window_seconds=1200) is False
 
 
 def test_second_trip_on_same_backlog_confirms(tmp_path: Path) -> None:
     trip = tmp_path / "last-trip.json"
     snap = _snapshot(pending=1)
     idle_watchdog._confirm_repeat_trip(trip, snap, window_seconds=1200)
-    assert (
-        idle_watchdog._confirm_repeat_trip(trip, snap, window_seconds=1200) is True
-    )
+    assert idle_watchdog._confirm_repeat_trip(trip, snap, window_seconds=1200) is True
 
 
 def test_queue_moving_on_restarts_the_streak(tmp_path: Path) -> None:
@@ -103,9 +99,7 @@ def test_queue_moving_on_restarts_the_streak(tmp_path: Path) -> None:
     first = _snapshot(pending=1)
     idle_watchdog._confirm_repeat_trip(trip, first, window_seconds=1200)
     moved = dict(first, oldest_pending_id=99)
-    assert (
-        idle_watchdog._confirm_repeat_trip(trip, moved, window_seconds=1200) is False
-    )
+    assert idle_watchdog._confirm_repeat_trip(trip, moved, window_seconds=1200) is False
 
 
 def test_stale_trip_record_does_not_confirm(tmp_path: Path) -> None:

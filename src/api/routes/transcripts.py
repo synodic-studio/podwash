@@ -16,7 +16,10 @@ from src.database import queries
 
 router = APIRouter()
 
-_NOINDEX = {"X-Robots-Tag": "noindex, nofollow", "Cache-Control": "private, max-age=3600"}
+_NOINDEX = {
+    "X-Robots-Tag": "noindex, nofollow",
+    "Cache-Control": "private, max-age=3600",
+}
 
 
 def _load(request: Request, token: str):
