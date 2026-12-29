@@ -57,6 +57,53 @@ def test_clean_transcript_identity_for_uncut_audio():
     assert cleaned == [{"start": 1.0, "end": 2.0, "text": "plain"}]
 
 
+def test_correct_names_respells_mid_sentence_names_from_show_notes():
+    segments = [
+        {"start": 0.0, "end": 2.0, "text": "My guest today is Meghan O'Giblin."},
+        {"start": 2.0, "end": 4.0, "text": "O'Giblin's book is great."},
+        {
+            "start": 4.0,
+            "end": 6.0,
+            "text": "I asked O'Giblin's editor, and Meghan agreed.",
+        },
+    ]
+    notes = "Meghan O'Gieblyn joins us. O'Gieblyn writes about machines."
+    fixed = transcripts.correct_names(segments, "God, Human, Animal, Machine", notes)
+    assert fixed[0]["text"] == "My guest today is Meghan O'Gieblyn."
+    # Sentence openers are left alone: they may be ordinary words.
+    assert fixed[1]["text"] == "O'Giblin's book is great."
+    assert fixed[2]["text"] == "I asked O'Gieblyn's editor, and Meghan agreed."
+    assert fixed[0]["start"] == 0.0 and fixed[2]["end"] == 6.0
+
+
+def test_correct_names_leaves_common_words_and_unrelated_names():
+    segments = [
+        {"start": 0.0, "end": 2.0, "text": "Then Brisk weather hit Denver."},
+        {"start": 2.0, "end": 4.0, "text": "she said the brick wall fell."},
+    ]
+    notes = "Danielle Brick talks to Danielle Brick about Boulder."
+    fixed = transcripts.correct_names(segments, "Walls", notes)
+    assert [s["text"] for s in fixed] == [s["text"] for s in segments]
+
+
+def test_correct_names_matches_whole_names_only():
+    segments = [
+        {
+            "start": 0.0,
+            "end": 2.0,
+            "text": "Music by Brandy Carlyle, checking by Michel Harris.",
+        }
+    ]
+    notes = "Brandi Carlile sings. Translation by Stephen Mitchell."
+    fixed = transcripts.correct_names(segments, "Tao", notes)
+    assert fixed[0]["text"] == "Music by Brandi Carlile, checking by Michel Harris."
+
+
+def test_correct_names_without_names_is_identity():
+    segments = [{"start": 0.0, "end": 1.0, "text": "hello there"}]
+    assert transcripts.correct_names(segments, "episode", None) == segments
+
+
 def test_renderers():
     segs = [
         {"start": 0.0, "end": 1.5, "text": "One."},

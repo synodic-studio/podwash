@@ -5,12 +5,27 @@ The worker transcribes the original audio, so its timestamps include the ads.
 rest onto the ad-free timeline, using the exact keep segments ffmpeg rendered.
 """
 
+import difflib
 import html
 import json
 import math
+import re
+
+from src.pipeline.name_hints import name_hints
 
 # Server-side bound on a stored transcript. A 4h episode is well under 2 MB.
 MAX_TRANSCRIPT_BYTES = 10 * 1024 * 1024
+
+# How close a run of transcript words must be to a show-note name to be
+# respelled. Short names need a closer match: one letter off in five ("Brisk",
+# "Brick") is as likely a different word as a misheard name.
+_NAME_SIMILARITY = 0.8
+_SHORT_NAME_SIMILARITY = 0.85
+_SHORT_NAME_LENGTH = 6
+_MIN_NAME_LENGTH = 4
+_WORD = re.compile(r"[A-Za-z][\w'’-]*")
+_SENTENCE_END = re.compile(r"[.!?]['\"”’)]*\s*$")
+_POSSESSIVE_SUFFIX = re.compile(r"['’]s$")
 
 # Gap between segments that starts a new paragraph on the web page.
 _PARAGRAPH_GAP = 2.0
@@ -75,6 +90,91 @@ def clean_transcript(
                     "text": text,
                 }
             )
+    return out
+
+
+def correct_names(
+    segments: list[dict], title: str, description: str | None
+) -> list[dict]:
+    """Respell names in a finished transcript the way the show notes spell them.
+
+    Runs after classification and cutting, at render time, so it can never
+    change what the ad classifier reads. A name is matched as a whole: "Brandy
+    Carlyle" becomes "Brandi Carlile", but a lone "Michel" never borrows the
+    surname of a different person in the notes. Candidates must be capitalized
+    and start mid-sentence, where Whisper capitalizes names and little else.
+    """
+    hints = name_hints(title, description)
+    if not hints:
+        return segments
+    phrases = [p.split() for p in hints.split(", ")]
+    phrases = [p for p in phrases if len(" ".join(p)) >= _MIN_NAME_LENGTH]
+    if not phrases:
+        return segments
+    known = {" ".join(p).lower() for p in phrases}
+    by_length: dict[int, list[list[str]]] = {}
+    for p in phrases:
+        by_length.setdefault(len(p), []).append(p)
+
+    def best(words: list[str]) -> list[str] | None:
+        low = " ".join(words).lower()
+        if low in known:
+            return None
+        match, score = None, 0.0
+        for phrase in by_length.get(len(words), []):
+            key = " ".join(phrase).lower()
+            if key[0] != low[0] or abs(len(key) - len(low)) > 2:
+                continue
+            # "America"/"American", "Daniel"/"Danielle": a different word.
+            if key.startswith(low) or low.startswith(key):
+                continue
+            ratio = difflib.SequenceMatcher(None, low, key).ratio()
+            short = min(len(low), len(key)) < _SHORT_NAME_LENGTH
+            floor = _SHORT_NAME_SIMILARITY if short else _NAME_SIMILARITY
+            if ratio >= floor and ratio > score:
+                match, score = phrase, ratio
+        return match
+
+    longest = max(by_length)
+    out = []
+    previous_text = ""
+    for seg in segments:
+        text = seg["text"]
+        matches = list(_WORD.finditer(text))
+        pieces = []
+        cursor = 0
+        i = 0
+        while i < len(matches):
+            m = matches[i]
+            before = (previous_text + " " + text[: m.start()]).rstrip()
+            eligible = (
+                m.group(0)[0].isupper() and before and not _SENTENCE_END.search(before)
+            )
+            replaced = False
+            for n in range(min(longest, len(matches) - i), 0, -1) if eligible else ():
+                run = matches[i : i + n]
+                # A name is one capitalized run with only spaces between words.
+                if any(not w.group(0)[0].isupper() for w in run) or any(
+                    text[a.end() : b.start()] != " " for a, b in zip(run, run[1:])
+                ):
+                    continue
+                words = [w.group(0) for w in run]
+                suffix = _POSSESSIVE_SUFFIX.search(words[-1])
+                if suffix:
+                    words[-1] = words[-1][: suffix.start()]
+                name = best(words)
+                if name:
+                    pieces.append(text[cursor : m.start()])
+                    pieces.append(" ".join(name) + (suffix.group(0) if suffix else ""))
+                    cursor = run[-1].end()
+                    i += n
+                    replaced = True
+                    break
+            if not replaced:
+                i += 1
+        pieces.append(text[cursor:])
+        out.append({**seg, "text": "".join(pieces)})
+        previous_text = text
     return out
 
 

@@ -34,7 +34,9 @@ def _load(request: Request, token: str):
         segments = json.loads(path.read_text())
     except (OSError, ValueError):
         raise HTTPException(status_code=404, detail="Not found") from None
-    return episode, segments
+    return episode, transcripts.correct_names(
+        segments, episode.title, episode.description
+    )
 
 
 @router.get("/transcripts/{token}.txt")
